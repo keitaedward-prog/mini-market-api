@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>City Explorer</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #eef4fb;
+           display: flex; justify-content: center; padding: 40px; }
+    .app { background: white; padding: 30px; border-radius: 16px;
+           box-shadow: 0 4px 20px rgba(0,0,0,0.1); width: 380px; }
+    input { width: 62%; padding: 10px; border: 1px solid #ccc; border-radius: 8px; }
+    button { padding: 10px 14px; border: none; border-radius: 8px;
+             background: #1a73e8; color: white; cursor: pointer; }
+    .card { margin-top: 16px; padding: 16px; border-radius: 12px; background: #f7f9fc; }
+    .flag { width: 60px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>City Explorer 🌍</h1>
+    <input id="city" placeholder="e.g. Freetown">
+    <button onclick="explore()">Search</button>
+    <p id="msg"></p>
+    <div id="result"></div>
+  </div>
+
+  <script>
+    async function explore() {
+      const city = document.getElementById("city").value.trim();
+      const msg = document.getElementById("msg");
+      const result = document.getElementById("result");
+      result.innerHTML = "";
+      msg.textContent = "Loading... ⏳";
+
+      try {
+        // Only ONE request, to OUR OWN backend
+        const response = await fetch(`/api/explore?city=${encodeURIComponent(city)}`);
+        const data = await response.json();
+
+        if (!response.ok) {
+          msg.textContent = data.error;   // our backend's friendly message
+          return;
+        }
+
+        let countryHTML = "<p>Country info isn't available right now.</p>";
+        if (data.countryInfo) {
+          countryHTML = `
+            <img class="flag" src="${data.countryInfo.flag}">
+            <p>🏛️ Capital: ${data.countryInfo.capital}</p>
+            <p>👥 Population: ${data.countryInfo.population.toLocaleString()}</p>
+          `;
+        }
+
+        msg.textContent = "";
+        result.innerHTML = `
+          <h2>${data.city}, ${data.region}</h2>
+          <p>${data.country}</p>
+          <div class="card">
+            <h3>Weather now</h3>
+            <p>🌡️ ${data.weather.temperature_c} °C</p>
+            <p>💧 Humidity: ${data.weather.humidity_percent}%</p>
+            <p>💨 Wind: ${data.weather.wind_kmh} km/h</p>
+          </div>
+          <div class="card">
+            <h3>About ${data.country}</h3>
+            ${countryHTML}
+          </div>
+        `;
+      } catch (error) {
+        msg.textContent = "Can't reach our server. Is it running? 🖥️";
+      }
+    }
+  </script>
+</body>
+</html>

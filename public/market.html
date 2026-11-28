@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Mini Market</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #eef4fb;
+           display: flex; justify-content: center; padding: 40px; }
+    .app { background: white; padding: 30px; border-radius: 16px;
+           box-shadow: 0 4px 20px rgba(0,0,0,0.1); width: 440px; }
+    input { width: 100%; padding: 10px; margin-bottom: 10px;
+            border: 1px solid #ccc; border-radius: 8px; box-sizing: border-box; }
+    button { width: 100%; padding: 10px; border: none; border-radius: 8px;
+             background: #1a73e8; color: white; cursor: pointer; }
+    button.secondary { background: #34a853; }
+    button.small { width: auto; padding: 6px 10px; font-size: 12px; background: #555; }
+    button.danger { background: #d93025; }
+    .row { display: flex; gap: 8px; }
+    ul { padding: 0; }
+    li { display: flex; align-items: center; gap: 6px; background: #f7f9fc;
+         margin: 8px 0; padding: 12px; border-radius: 8px; list-style: none; }
+    li span { flex: 1; }
+    .mine { border-left: 4px solid #1a73e8; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>Mini Market 🛒</h1>
+
+    <!-- Shown when LOGGED OUT -->
+    <div id="authBox">
+      <h3>Log in or register</h3>
+      <input id="username" placeholder="Username">
+      <input id="password" type="password" placeholder="Password (6+ characters)">
+      <div class="row">
+        <button onclick="login()">Log in</button>
+        <button class="secondary" onclick="register()">Register</button>
+      </div>
+    </div>
+
+    <!-- Shown when LOGGED IN -->
+    <div id="userBox" hidden>
+      <p>👤 Logged in as <b id="who"></b>
+        <button class="small" onclick="logout()">Log out</button></p>
+      <h3>Add a product</h3>
+      <input id="name" placeholder="Product name, e.g. Rice (50kg bag)">
+      <input id="price" type="number" placeholder="Price in Le, e.g. 850">
+      <button onclick="addProduct()">Add product</button>
+    </div>
+
+    <p id="msg"></p>
+    <h3>All products</h3>
+    <ul id="list"></ul>
+  </div>
+
+  <script>
+    // Remember the wristband even after a page refresh
+    let token = localStorage.getItem("token");
+    let me = JSON.parse(localStorage.getItem("me") || "null");
+
+    function showMsg(text) {
+      document.getElementById("msg").textContent = text;
+    }
+
+    function authHeaders() {
+      return { "Content-Type": "application/json", "Authorization": `Bearer ${token}` };
+    }
+
+    function forgetLogin() {
+      token = null;
+      me = null;
+      localStorage.removeItem("token");
+      localStorage.removeItem("me");
+      updateScreen();
+    }
+
+    function updateScreen() {
+      document.getElementById("authBox").hidden = !!token;
+      document.getElementById("userBox").hidden = !token;
+      if (me) document.getElementById("who").textContent = me.username;
+      loadProducts();
+    }
+
+    // ---------- AUTH ----------
+
+    function readLoginForm() {
+      return {
+        username: document.getElementById("username").value.trim(),
+        password: document.getElementById("password").value
+      };
+    }
+
+    async function register() {
+      const response = await fetch("/api/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(readLoginForm())
+      });
+      const data = await response.json();
+      showMsg(response.ok ? `✅ Account created for "${data.username}". Now log in!` : "❌ " + data.error);
+    }
+
+    async function login() {
+      const response = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(readLoginForm())
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        showMsg("❌ " + data.error);
+        return;
+      }
+      token = data.token;
+      me = data.user;
+      localStorage.setItem("token", token);
+      localStorage.setItem("me", JSON.stringify(me));
+      document.getElementById("password").value = "";
+      showMsg(`👋 Welcome, ${me.username}!`);
+      updateScreen();
+    }
+
+    async function logout() {
+      await fetch("/api/logout", { method: "POST", headers: authHeaders() });
+      forgetLogin();
+      showMsg("Logged out 👋");
+    }
+
+    // ---------- PRODUCTS ----------
+
+    async function loadProducts() {
+      const response = await fetch("/api/products");
+      const products = await response.json();
+
+      const list = document.getElementById("list");
+      list.innerHTML = "";
+      products.forEach(p => {
+        const li = document.createElement("li");
+        const isMine = me && p.userId === me.id;
+
+        const text = document.createElement("span");
+        text.textContent = `#${p.id} ${p.name}: Le ${p.price.toLocaleString()} (sold by ${p.seller})`;
+        li.append(text);
+
+        // Only show buttons on MY products (the server checks this too!)
+        if (isMine) {
+          li.className = "mine";
+
+          const editBtn = document.createElement("button");
+          editBtn.textContent = "✏️ Price";
+          editBtn.className = "small";
+          editBtn.onclick = () => editPrice(p);
+
+          const deleteBtn = document.createElement("button");
+          deleteBtn.textContent = "🗑️";
+          deleteBtn.className = "small danger";
+          deleteBtn.onclick = () => deleteProduct(p);
+
+          li.append(editBtn, deleteBtn);
+        }
+        list.appendChild(li);
+      });
+    }
+
+    async function addProduct() {
+      const response = await fetch("/api/products", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({
+          name: document.getElementById("name").value.trim(),
+          price: Number(document.getElementById("price").value)
+        })
+      });
+      const data = await response.json();
+      if (response.status === 401) forgetLogin();
+      showMsg(response.ok ? `✅ Added "${data.name}" with id ${data.id}` : "❌ " + data.error);
+      loadProducts();
+    }
+
+    async function editPrice(product) {
+      const answer = prompt(`New price for "${product.name}" (Le):`, product.price);
+      if (answer === null) return;
+
+      const response = await fetch(`/api/products/${product.id}`, {
+        method: "PUT",
+        headers: authHeaders(),
+        body: JSON.stringify({ name: product.name, price: Number(answer) })
+      });
+      const data = await response.json();
+      if (response.status === 401) forgetLogin();
+      showMsg(response.ok ? `✅ "${data.name}" is now Le ${data.price.toLocaleString()}` : "❌ " + data.error);
+      loadProducts();
+    }
+
+    async function deleteProduct(product) {
+      if (!confirm(`Delete "${product.name}"?`)) return;
+
+      const response = await fetch(`/api/products/${product.id}`, {
+        method: "DELETE",
+        headers: authHeaders()
+      });
+      const data = await response.json();
+      if (response.status === 401) forgetLogin();
+      showMsg(response.ok ? `🗑️ Deleted "${data.product.name}"` : "❌ " + data.error);
+      loadProducts();
+    }
+
+    updateScreen();   // start!
+  </script>
+</body>
+</html>
